@@ -34,6 +34,12 @@ import java.util.regex.Pattern;
  * splits a turn into pieces of at most {@link #CHUNK_CHARS} characters, comfortably under the
  * threshold, each written on its own and {@link #CHUNK_PAUSE} after the one before it, far enough
  * apart that the terminal never merges two chunks back into a single paste-sized burst (qits-1272).
+ *
+ * <p>Spacing is not enough either: the TUI has to <em>read</em> between two writes, and a TUI whose
+ * event loop stalls reads nothing for as long as the stall lasts, then everything that piled up in
+ * one read — chunks and Enter alike, so the Enter is a newline in a paste (qits-2840). A writer
+ * therefore waits for the TUI's render of each write before the next, up to {@link
+ * #CONSUME_TIMEOUT}.
  */
 public final class TerminalTurns {
 
@@ -66,6 +72,16 @@ public final class TerminalTurns {
   public static byte[] text(String text) {
     return oneLine(text).getBytes(StandardCharsets.UTF_8);
   }
+
+  /**
+   * How long a writer waits for the terminal to show it read one write before making the next
+   * (qits-2840). The fixed pauses only space the writes out; they cannot outlast a TUI whose event
+   * loop is stalled, and a stalled TUI reads everything written meanwhile in one go — a paste, whose
+   * carriage return lands in the input line as a newline. Measured on the desk's Claude Code 2.1.283
+   * under memory pressure: stalls of 0.5 to 1.7 s. So each write waits for output after it, which a
+   * full-screen TUI only produces by rendering what it read, for at most this long.
+   */
+  public static final Duration CONSUME_TIMEOUT = Duration.ofSeconds(5);
 
   /** The largest piece {@link #chunks} writes in one go, measured in UTF-16 units. */
   public static final int CHUNK_CHARS = 512;

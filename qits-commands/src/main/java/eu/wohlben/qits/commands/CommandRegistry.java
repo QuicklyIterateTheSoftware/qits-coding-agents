@@ -6,6 +6,7 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -330,6 +331,26 @@ public final class CommandRegistry {
       return GuardedInput.NOT_RUNNING;
     }
     return session.inputUnlessDraft(data) ? GuardedInput.WRITTEN : GuardedInput.HELD_FOR_DRAFT;
+  }
+
+  /**
+   * A mark of a running terminal's output so far, for {@link #awaitOutput}; -1 when the command is
+   * not a running terminal session. Take it before a write, then wait for output after it.
+   */
+  public long outputMark(String commandId) {
+    CommandSession session = sessions.get(commandId);
+    return session == null ? -1 : session.outputMark();
+  }
+
+  /**
+   * Waits until a running terminal produced output after {@code mark} ({@link #outputMark}), for at
+   * most {@code timeout}: how a writer learns that a full-screen TUI read what it was sent, since
+   * such a TUI renders its input line itself (qits-2840). False on timeout, or when the command is
+   * not (or no longer) a running terminal session.
+   */
+  public boolean awaitOutput(String commandId, long mark, Duration timeout) {
+    CommandSession session = sessions.get(commandId);
+    return session != null && session.awaitOutputAfter(mark, timeout.toMillis());
   }
 
   public boolean resize(String commandId, int cols, int rows) {

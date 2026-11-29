@@ -97,6 +97,14 @@ final class CommandSession {
 
   private volatile int exitCode = -1;
 
+  /**
+   * How many output reads the reader has made, and whether it stopped; under the session monitor.
+   * {@link #awaitOutputAfter} waits on it to learn that the terminal consumed a write (qits-2840).
+   */
+  private long outputReads;
+
+  private boolean readerDone;
+
   CommandSession(
       String commandId,
       Process process,
@@ -136,6 +144,8 @@ final class CommandSession {
         synchronized (this) {
           appendToRing(buffer, read);
           broadcast(text);
+          outputReads++;
+          notifyAll();
         }
         // Raw bytes still drive xterm (above); the framer additionally captures completed lines for
         // the audit log. Done outside the monitor — outLine is touched only by this reader thread.
@@ -144,8 +154,40 @@ final class CommandSession {
     } catch (Exception e) {
       LOG.log(Level.DEBUG, () -> "Output pump ended for command " + commandId, e);
     } finally {
+      synchronized (this) {
+        readerDone = true;
+        notifyAll();
+      }
       finish();
     }
+  }
+
+  /** The reader's output count now: the mark {@link #awaitOutputAfter} compares against. */
+  synchronized long outputMark() {
+    return outputReads;
+  }
+
+  /**
+   * Waits until the terminal has produced output since {@code mark}, at most {@code timeoutMillis}.
+   * A full-screen TUI in raw mode echoes nothing itself: the output after a write is its own render
+   * of what it read, so output after the mark says the write was read (qits-2840). True once there
+   * is such output, false on timeout, when the process ended, or when interrupted.
+   */
+  synchronized boolean awaitOutputAfter(long mark, long timeoutMillis) {
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+    while (outputReads <= mark && !readerDone) {
+      long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+      if (remaining <= 0) {
+        return false;
+      }
+      try {
+        wait(remaining);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return false;
+      }
+    }
+    return outputReads > mark;
   }
 
   /** Attach a live client: replay the buffered scrollback, then start receiving live output. */

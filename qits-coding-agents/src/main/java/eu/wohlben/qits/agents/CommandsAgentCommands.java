@@ -67,20 +67,7 @@ public final class CommandsAgentCommands implements AgentCommands {
 
   @Override
   public boolean sendKeystrokes(String commandId, String text) {
-    // The turn's own newlines become literal "\n", so it stays one turn, and it is written in
-    // TerminalTurns.CHUNK_CHARS pieces, TerminalTurns.CHUNK_PAUSE apart, so no single write and no
-    // pair of back-to-back writes reads as a paste. The Enter follows as a write of its own
-    // (TerminalTurns).
-    List<byte[]> chunks = TerminalTurns.chunks(text);
-    for (int i = 0; i < chunks.size(); i++) {
-      if (i > 0 && !pause()) {
-        return false;
-      }
-      if (!registry.input(commandId, chunks.get(i))) {
-        return false;
-      }
-    }
-    return submit(commandId);
+    return type(commandId, text, false) == GuardedInput.WRITTEN;
   }
 
   @Override
@@ -90,13 +77,35 @@ public final class CommandsAgentCommands implements AgentCommands {
 
   @Override
   public GuardedInput sendKeystrokesUnlessDraft(String commandId, String text) {
+    return type(commandId, text, true);
+  }
+
+  /**
+   * Types one turn: its newlines become a literal "\n", so it stays one turn, and it is written in
+   * {@link TerminalTurns#CHUNK_CHARS} pieces, then a lone Enter (TerminalTurns). Every write after
+   * the first waits, beyond its fixed pause, until the terminal produced output after the write
+   * before it ({@link #consumed}): a TUI whose event loop stalls does not read, and everything
+   * written meanwhile reaches it as one read — a paste, whose carriage return is a newline in the
+   * input line rather than a submit (qits-2840). {@code guarded}: the first chunk goes through the
+   * draft check; the rest of the turn follows it regardless, as the turn is begun.
+   */
+  private GuardedInput type(String commandId, String text, boolean guarded) {
     List<byte[]> chunks = TerminalTurns.chunks(text);
-    GuardedInput typed = registry.inputUnlessDraft(commandId, chunks.get(0));
-    if (typed != GuardedInput.WRITTEN) {
-      return typed;
-    }
-    for (int i = 1; i < chunks.size(); i++) {
-      if (!pause() || !registry.input(commandId, chunks.get(i))) {
+    for (int i = 0; i < chunks.size(); i++) {
+      byte[] chunk = chunks.get(i);
+      if (i > 0 && !pause(TerminalTurns.CHUNK_PAUSE)) {
+        return GuardedInput.NOT_RUNNING;
+      }
+      long mark = registry.outputMark(commandId);
+      if (i == 0 && guarded) {
+        GuardedInput typed = registry.inputUnlessDraft(commandId, chunk);
+        if (typed != GuardedInput.WRITTEN) {
+          return typed;
+        }
+      } else if (!registry.input(commandId, chunk)) {
+        return GuardedInput.NOT_RUNNING;
+      }
+      if (chunk.length > 0 && !consumed(commandId, mark)) {
         return GuardedInput.NOT_RUNNING;
       }
     }
@@ -104,24 +113,31 @@ public final class CommandsAgentCommands implements AgentCommands {
   }
 
   /**
-   * The Enter after a typed turn, {@link TerminalTurns#SUBMIT_PAUSE} later. Written with the text, a
-   * TUI reads it as part of a paste and leaves the turn in the input line. False when the session
-   * ended in between.
+   * Waits up to {@link TerminalTurns#CONSUME_TIMEOUT} for output after {@code mark}: the TUI's render
+   * of the write, the sign that it read it. On timeout the turn goes on anyway — a TUI that renders
+   * nothing must not hold a turn forever — and the worst case is today's: the next write may merge.
+   * False only when the session is gone.
    */
-  private boolean submit(String commandId) {
-    try {
-      Thread.sleep(TerminalTurns.SUBMIT_PAUSE);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      return false;
+  private boolean consumed(String commandId, long mark) {
+    if (registry.awaitOutput(commandId, mark, TerminalTurns.CONSUME_TIMEOUT)) {
+      return true;
     }
-    return registry.input(commandId, TerminalTurns.enter());
+    return !Thread.currentThread().isInterrupted() && registry.isRunning(commandId);
   }
 
-  /** The {@link TerminalTurns#CHUNK_PAUSE} between two chunks of the same turn. False if interrupted. */
-  private boolean pause() {
+  /**
+   * The Enter after a typed turn, {@link TerminalTurns#SUBMIT_PAUSE} after the text was consumed.
+   * Read together with the text, a TUI takes it as part of a paste and leaves the turn in the input
+   * line. False when the session ended in between.
+   */
+  private boolean submit(String commandId) {
+    return pause(TerminalTurns.SUBMIT_PAUSE) && registry.input(commandId, TerminalTurns.enter());
+  }
+
+  /** A fixed pause between two writes of the same turn. False if interrupted. */
+  private static boolean pause(java.time.Duration pause) {
     try {
-      Thread.sleep(TerminalTurns.CHUNK_PAUSE);
+      Thread.sleep(pause);
       return true;
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
