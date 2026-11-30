@@ -87,6 +87,15 @@ final class CommandSession {
    */
   private volatile boolean draft;
 
+  /**
+   * What a terminal reports on its own rather than the person typing: focus in/out, and mouse
+   * reports in SGR ({@code ESC [ < b ; x ; y M|m}), urxvt ({@code ESC [ b ; x ; y M}) and X10
+   * ({@code ESC [ M} and three bytes) encodings.
+   */
+  static final java.util.regex.Pattern TERMINAL_REPORTS =
+      java.util.regex.Pattern.compile(
+          "\u001b\\[[IO]|\u001b\\[<\\d+;\\d+;\\d+[Mm]|\u001b\\[\\d+;\\d+;\\d+M|\u001b\\[M[\\s\\S]{3}");
+
   /** The last character of the previous person frame; under {@link #stdinLock}. */
   private char lastPersonChar;
 
@@ -237,16 +246,20 @@ final class CommandSession {
    * they insert a line into the prompt rather than submitting it: Meta+Enter ({@code ESC \r}) and the
    * harness's backslash-Enter continuation.
    *
-   * <p>One shape is ignored outright: a focus report ({@code ESC [ I} / {@code ESC [ O}), which
-   * xterm.js sends on its own whenever the browser tab gains or loses focus once the TUI has asked
-   * for focus reporting. It is the terminal talking, not the person typing, and counting it would
-   * hold every rename until the person next pressed Enter merely because they switched tabs.
+   * <p>Two shapes are ignored outright, wherever they sit in a frame ({@link #TERMINAL_REPORTS}): a
+   * focus report ({@code ESC [ I} / {@code ESC [ O}), which xterm.js sends on its own whenever the
+   * browser tab gains or loses focus once the TUI has asked for focus reporting, and a mouse report.
+   * Claude Code's full-screen TUI turns on any-motion mouse tracking ({@code ?1003h}, SGR encoding
+   * {@code ?1006h}), so merely moving the pointer over the terminal, scrolling or clicking sends
+   * them. Neither puts text in the input line; counting them held every desk turn behind a "draft"
+   * from 2026-11-29 16:10Z until the person next pressed Enter in that terminal, which a person
+   * talking to the desk over remote control never does (qits-2840).
    */
   void personInput(byte[] data) {
     synchronized (stdinLock) {
       write(data);
-      String text = new String(data, StandardCharsets.UTF_8);
-      if (text.isEmpty() || "\u001b[I".equals(text) || "\u001b[O".equals(text)) {
+      String text = TERMINAL_REPORTS.matcher(new String(data, StandardCharsets.UTF_8)).replaceAll("");
+      if (text.isEmpty()) {
         return;
       }
       int last = Math.max(text.lastIndexOf('\r'), text.lastIndexOf('\n'));
