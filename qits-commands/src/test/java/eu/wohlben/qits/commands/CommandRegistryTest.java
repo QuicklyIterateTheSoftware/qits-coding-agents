@@ -483,6 +483,20 @@ class CommandRegistryTest {
       registry.personInput("c9", bytes("x"));
       registry.personInput("c9", bytes("\u001b[O"));
       assertTrue(registry.hasDraft("c9"), "and it does not clear a draft either");
+
+      // qits-2840: Claude Code's full-screen TUI turns on any-motion mouse tracking, so moving the
+      // pointer over the terminal, scrolling or clicking sends mouse reports. None is a draft.
+      registry.personInput("c9", bytes("\r"));
+      registry.personInput("c9", bytes("\u001b[<35;40;12M"));
+      registry.personInput("c9", bytes("\u001b[<64;40;12M\u001b[<64;40;12M"));
+      registry.personInput("c9", bytes("\u001b[<0;10;5M\u001b[<0;10;5m"));
+      registry.personInput("c9", bytes("\u001b[32;40;12M"));
+      registry.personInput("c9", bytes("\u001b[M !!"));
+      assertFalse(registry.hasDraft("c9"), "a mouse report is the terminal talking, not the person");
+      registry.personInput("c9", bytes("\u001b[<35;41;12My"));
+      assertTrue(registry.hasDraft("c9"), "text beside a mouse report is still a draft");
+      registry.personInput("c9", bytes("\u001b[<0;10;5M"));
+      assertTrue(registry.hasDraft("c9"), "and a mouse report does not clear it");
     } finally {
       registry.terminate("c9");
     }
