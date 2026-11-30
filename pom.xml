@@ -79,8 +79,11 @@
              sibling, qits-arch-rules, carries IdRules — the first platform rule this framework-free
              reactor pulls in, so both go in at the same version rather than the Quarkus BOM this
              repository deliberately has none of. -->
-        <qits.id-core.version>2026.1130.202517</qits.id-core.version>
+        <qits.id-core.version>2026.1130.221817</qits.id-core.version>
         <qits.arch-rules.version>2026.1130.202517</qits.arch-rules.version>
+        <!-- Where qits-id-core and qits-arch-rules are published; the same property qits-registries-javalib
+             and qits-eventstream-javalib declare. -->
+        <qits.maven.repository.url>https://registry.qits.wohlben.eu/artifacts/maven/maven</qits.maven.repository.url>
 
         <compiler-plugin.version>3.15.0</compiler-plugin.version>
         <surefire-plugin.version>3.5.4</surefire-plugin.version>
@@ -139,7 +142,7 @@
     <repositories>
         <repository>
             <id>qits-maven</id>
-            <url>https://registry.qits.wohlben.eu/artifacts/maven/maven</url>
+            <url>${qits.maven.repository.url}</url>
         </repository>
     </repositories>
 
