@@ -7,7 +7,7 @@
     <parent>
         <groupId>eu.wohlben.qits</groupId>
         <artifactId>qits-agents</artifactId>
-        <version>2026.1130.61713</version>
+        <version>2026.1130.212435</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
