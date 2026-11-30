@@ -1,9 +1,9 @@
 package eu.wohlben.qits.commands;
 
+import eu.wohlben.qits.id.Ids;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.time.Instant;
-import java.util.UUID;
 
 /**
  * Owns every write to a {@link Command}, isolated here so the status transitions can be driven both
@@ -115,7 +115,7 @@ public final class CommandLifecycleService {
     AgentLaunchMetadata metadata = agent == null ? AgentLaunchMetadata.NONE : agent;
     Command command =
         Command.running(
-            commandId != null ? commandId : UUID.randomUUID().toString(),
+            commandId != null ? commandId : Ids.newId().toString(),
             kind,
             branch,
             commitHash,

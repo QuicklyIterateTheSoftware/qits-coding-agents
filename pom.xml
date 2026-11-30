@@ -75,6 +75,13 @@
         <vertx.version>4.5.26</vertx.version>
         <junit.version>6.0.3</junit.version>
 
+        <!-- The v7 id generator (qits-2910): Ids.newId() mints a time-ordered UUID. Test scope's
+             sibling, qits-arch-rules, carries IdRules — the first platform rule this framework-free
+             reactor pulls in, so both go in at the same version rather than the Quarkus BOM this
+             repository deliberately has none of. -->
+        <qits.id-core.version>2026.1130.202517</qits.id-core.version>
+        <qits.arch-rules.version>2026.1130.202517</qits.arch-rules.version>
+
         <compiler-plugin.version>3.15.0</compiler-plugin.version>
         <surefire-plugin.version>3.5.4</surefire-plugin.version>
 
@@ -112,8 +119,29 @@
                 <artifactId>qits-commands</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>qits-id-core</artifactId>
+                <version>${qits.id-core.version}</version>
+            </dependency>
+            <dependency>
+                <!-- Test scope at every declaration site. -->
+                <groupId>${project.groupId}</groupId>
+                <artifactId>qits-arch-rules</artifactId>
+                <version>${qits.arch-rules.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <!-- qits-id-core and qits-arch-rules (qits-2910) are the first platform artifacts this
+         framework-free reactor pulls in; without this it only ever sees Maven Central through the
+         estate's proxy. -->
+    <repositories>
+        <repository>
+            <id>qits-maven</id>
+            <url>https://registry.qits.wohlben.eu/artifacts/maven/maven</url>
+        </repository>
+    </repositories>
 
     <build>
         <pluginManagement>

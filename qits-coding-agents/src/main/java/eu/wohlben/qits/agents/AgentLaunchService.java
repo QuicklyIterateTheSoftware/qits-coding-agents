@@ -11,6 +11,7 @@ import eu.wohlben.qits.commands.Command;
 import eu.wohlben.qits.commands.CommandExitListener;
 import eu.wohlben.qits.commands.InvalidCommandRequestException;
 import eu.wohlben.qits.commands.StreamJsonChatProtocol;
+import eu.wohlben.qits.id.Ids;
 import io.vertx.core.json.JsonObject;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -21,7 +22,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Pattern;
@@ -1096,7 +1096,7 @@ public final class AgentLaunchService {
    * session is refused.
    */
   PinnedSession pinSession(String resumeSessionId, boolean fork, AgentType agentType) {
-    String commandId = UUID.randomUUID().toString();
+    String commandId = Ids.newId().toString();
     if (resumeSessionId == null) {
       if (fork) {
         throw new InvalidCommandRequestException("fork requires resumeSessionId");
@@ -1108,7 +1108,7 @@ public final class AgentLaunchService {
       return new PinnedSession(
           commandId,
           new AgentSessionRef(
-              UUID.randomUUID().toString(), AgentSessionSource.PINNED, null, null, Instant.now()));
+              Ids.newId().toString(), AgentSessionSource.PINNED, null, null, Instant.now()));
     }
     requireSessionId(resumeSessionId, "session id", agentType);
     if (!commands.ownsSession(resumeSessionId)
@@ -1125,7 +1125,7 @@ public final class AgentLaunchService {
       return new PinnedSession(
           commandId,
           new AgentSessionRef(
-              UUID.randomUUID().toString(),
+              Ids.newId().toString(),
               AgentSessionSource.FORKED,
               resumeSessionId,
               null,

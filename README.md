@@ -166,6 +166,10 @@ for that would put a second JSON stack in the native image. `vertx-core` and `ju
 pinned outright rather than imported from the Quarkus BOM — importing a platform BOM to learn two
 version numbers would be the only Quarkus fact in a repository whose whole point is not having one.
 
+New ids are UUIDv7: mint them with `eu.wohlben.qits.id.Ids.newId()`; a SQL backfill that mints ids
+uses `uuidv7()`. `UUID.randomUUID()` only for secrets, nonces or kept prefixes, under `@RandomUuid`
+(qits-2910).
+
 ## The release rhythm this forces
 
 This is a **released artifact**, and that changes how harness work is done.
