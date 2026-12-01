@@ -144,6 +144,48 @@ class ClaudeAgentConfigTest {
   }
 
   @Test
+  void disabledPluginsAloneRenderTheOnlyPluginLayer() {
+    String script =
+        configured(AgentType.CLAUDE)
+            .disabledPlugins(List.of("z@claude-plugins-official", "a@claude-plugins-official"))
+            .chat()
+            .script();
+
+    assertEquals(1, occurrences(script, " --settings "), script);
+    JsonObject settings = ClaudeWorkLinksTest.settingsOf(script);
+    assertTrue(settings.getJsonObject("hooks").containsKey("SessionStart"), script);
+    assertEquals(
+        new JsonObject()
+            .put("a@claude-plugins-official", false)
+            .put("z@claude-plugins-official", false),
+        settings.getJsonObject("enabledPlugins"));
+    assertFalse(settings.containsKey("autoMemoryDirectory"), script);
+    assertFalse(script.contains("--plugin-dir"), script);
+    assertEquals(
+        configured(AgentType.CLAUDE).chat().script(),
+        configured(AgentType.CLAUDE).disabledPlugins(List.of()).chat().script(),
+        "none disabled renders exactly what it did before");
+  }
+
+  @Test
+  void disabledPluginsTurnOffWhatTheDirEnables() {
+    String script =
+        configured(AgentType.CLAUDE)
+            .agentConfig(DIR, PLUGINS)
+            .disabledPlugins(List.of("a@claude-plugins-official", "c@claude-plugins-official"))
+            .chat()
+            .script();
+
+    assertEquals(1, occurrences(script, " --settings "), script);
+    assertEquals(
+        new JsonObject()
+            .put("a@claude-plugins-official", false)
+            .put("b@claude-plugins-official", false)
+            .put("c@claude-plugins-official", false),
+        ClaudeWorkLinksTest.settingsOf(script).getJsonObject("enabledPlugins"));
+  }
+
+  @Test
   void kimiIgnoresTheDirEntirely() {
     java.util.function.Supplier<CodingAgent> kimi =
         () ->
@@ -155,6 +197,9 @@ class ClaudeAgentConfigTest {
 
     assertEquals(
         kimi.get().start().script(), kimi.get().agentConfig(DIR, PLUGINS).start().script());
+    assertEquals(
+        kimi.get().start().script(),
+        kimi.get().disabledPlugins(List.of("a@claude-plugins-official")).start().script());
     assertEquals(
         kimi.get().run("go").script(), kimi.get().agentConfig(DIR, PLUGINS).run("go").script());
     assertEquals(kimi.get().chat().script(), kimi.get().agentConfig(DIR, PLUGINS).chat().script());

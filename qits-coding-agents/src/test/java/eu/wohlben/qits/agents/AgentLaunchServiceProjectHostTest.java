@@ -1732,6 +1732,46 @@ class AgentLaunchServiceProjectHostTest {
     }
 
     @Test
+    void aConfigurationsDisabledPluginsAreFalseInTheOneSettingsLayer() {
+      // qits-2967: a host that knows its agent turns plugins off for that agent alone, with no
+      // agent config checkout, and still renders a single --settings.
+      configurations =
+          AgentSurfaceConfigurations.of(
+              new AgentConfigurationDocument(
+                  2,
+                  "",
+                  Map.of(
+                      AgentSurface.PROJECT_WORK.key(),
+                      new AgentSurfaceConfiguration(
+                          AgentSurface.PROJECT_WORK.key(),
+                          AgentType.CLAUDE,
+                          "",
+                          "",
+                          false,
+                          AgentPermissionMode.SKIP_PERMISSIONS,
+                          true,
+                          "",
+                          "",
+                          null,
+                          List.of(),
+                          false,
+                          List.of(
+                              "typescript-lsp@claude-plugins-official",
+                              "jdtls-lsp@claude-plugins-official")))));
+
+      service().launchChat(chat(AgentMcpScope.PROJECT, AgentSurface.PROJECT_WORK));
+      String script = commands.last().script();
+
+      assertEquals(1, script.split(" --settings ", -1).length - 1, script);
+      assertEquals(
+          new JsonObject()
+              .put("jdtls-lsp@claude-plugins-official", false)
+              .put("typescript-lsp@claude-plugins-official", false),
+          ClaudeWorkLinksTest.settingsOf(script).getJsonObject("enabledPlugins"));
+      assertFalse(script.contains("--plugin-dir"), script);
+    }
+
+    @Test
     void theHeaderValueIsHandedOverForRedactionRatherThanStored() {
       // The rendered command line is kept on the command, answered by the API and shown on a command
       // page — which was right for every launch this platform had until a credential started riding

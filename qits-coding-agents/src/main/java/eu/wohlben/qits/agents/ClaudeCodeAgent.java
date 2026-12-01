@@ -309,7 +309,14 @@ public class ClaudeCodeAgent extends CodingAgent {
       // false rather than left out (see AgentPluginService#launchEnabledPlugins).
       settings = settings != null ? settings : new JsonObject();
       settings.put("autoMemoryDirectory", agentConfigDir.resolve("memory").toString());
-      settings.put("enabledPlugins", agentEnabledPlugins.copy());
+    }
+    if (agentConfigDir != null || !disabledPlugins.isEmpty()) {
+      // A plugin the launch runs without is false here, over the agent's own layer: the same one
+      // enabledPlugins, so a launch with no config checkout still keeps a single --settings flag.
+      settings = settings != null ? settings : new JsonObject();
+      JsonObject plugins = agentEnabledPlugins.copy();
+      disabledPlugins.stream().sorted().forEach(id -> plugins.put(id, false));
+      settings.put("enabledPlugins", plugins);
     }
     settings = settings != null ? settings : new JsonObject();
     String egressProxy = resolveEnv(environment, QITS_EGRESS_PROXY);

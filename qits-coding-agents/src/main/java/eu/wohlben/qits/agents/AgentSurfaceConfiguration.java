@@ -52,6 +52,12 @@ import java.util.List;
  *     cannot know which of two products' mappings it is inside
  * @param shipped true when this is the library's shipped default rather than a row that was read out
  *     of a document
+ * @param disabledPlugins the Claude Code plugins this surface runs without, as {@code
+ *     <plugin>@<marketplace>} ids; each is rendered {@code false} in the launch's {@code
+ *     enabledPlugins}, over whatever the shared volume and an agent config checkout enable. Set by a
+ *     host that knows its agent (qits-agents-daemon, from its roster declaration, qits-2967); a
+ *     configuration document does not carry it, so every shipped and read configuration has none.
+ *     Kimi has no plugins and ignores it
  */
 public record AgentSurfaceConfiguration(
     String surface,
@@ -65,7 +71,8 @@ public record AgentSurfaceConfiguration(
     String initialPrompt,
     List<AgentMcpAttachment> mcpServers,
     List<AgentExternalMcpServer> externalMcpServers,
-    boolean shipped) {
+    boolean shipped,
+    List<String> disabledPlugins) {
 
   public AgentSurfaceConfiguration {
     model = model == null ? "" : model;
@@ -75,6 +82,37 @@ public record AgentSurfaceConfiguration(
     mcpServers = mcpServers == null ? null : List.copyOf(mcpServers);
     externalMcpServers =
         externalMcpServers == null ? List.of() : List.copyOf(externalMcpServers);
+    disabledPlugins = disabledPlugins == null ? List.of() : List.copyOf(disabledPlugins);
+  }
+
+  /** A configuration that disables no plugin — the shape every caller had before the field existed. */
+  public AgentSurfaceConfiguration(
+      String surface,
+      AgentType harness,
+      String model,
+      String effort,
+      boolean remoteControl,
+      AgentPermissionMode permissionMode,
+      boolean activityTracking,
+      String systemPrompt,
+      String initialPrompt,
+      List<AgentMcpAttachment> mcpServers,
+      List<AgentExternalMcpServer> externalMcpServers,
+      boolean shipped) {
+    this(
+        surface,
+        harness,
+        model,
+        effort,
+        remoteControl,
+        permissionMode,
+        activityTracking,
+        systemPrompt,
+        initialPrompt,
+        mcpServers,
+        externalMcpServers,
+        shipped,
+        List.of());
   }
 
   /**

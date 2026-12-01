@@ -145,6 +145,9 @@ public abstract class CodingAgent {
   /** The {@code enabledPlugins} layer rendered for {@link #agentConfigDir}. Never null. */
   protected JsonObject agentEnabledPlugins = new JsonObject();
 
+  /** The plugins this session runs without, rendered {@code false}; see {@link #disabledPlugins}. */
+  protected List<String> disabledPlugins = List.of();
+
   /** Attaches an MCP server under {@code key} with a harness-agnostic {@link McpServers} config. */
   public CodingAgent mcpServer(String key, JsonObject config) {
     this.mcpServers.put(key, config);
@@ -336,6 +339,20 @@ public abstract class CodingAgent {
   public CodingAgent agentConfig(Path dir, JsonObject enabledPlugins) {
     this.agentConfigDir = dir;
     this.agentEnabledPlugins = enabledPlugins == null ? new JsonObject() : enabledPlugins.copy();
+    return this;
+  }
+
+  /**
+   * The plugins this session runs without, as {@code <plugin>@<marketplace>} ids: each is rendered
+   * {@code false} in the same {@code enabledPlugins} an {@link #agentConfig} renders, overriding it,
+   * and with no config checkout as the only plugin layer of the launch. Flag settings outrank the
+   * shared user settings key by key, so that is enough to keep a plugin the shared file enables off
+   * for this session alone. Honoured by harnesses with the seam; Kimi ignores it.
+   *
+   * @param plugins the ids, or null for none
+   */
+  public CodingAgent disabledPlugins(Collection<String> plugins) {
+    this.disabledPlugins = plugins == null ? List.of() : List.copyOf(plugins);
     return this;
   }
 

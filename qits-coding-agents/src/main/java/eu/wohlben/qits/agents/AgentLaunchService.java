@@ -1718,7 +1718,11 @@ public final class AgentLaunchService {
         withPermissions(
             withSteering(
                 withSession(
-                    withAgentConfig(withAgentHome(agent, agentType), agentType, agentConfigDir),
+                    withAgentConfig(
+                        withAgentHome(agent, agentType),
+                        agentType,
+                        agentConfigDir,
+                        configuration.disabledPlugins()),
                     pinned,
                     configuration),
                 configuration),
@@ -2033,14 +2037,19 @@ public final class AgentLaunchService {
   /**
    * Layers the agent's own config checkout over the shared volume: its memory, its skills and its
    * plugin set, the last merged against the shared {@code settings.json} by {@link
-   * AgentPluginService#launchEnabledPlugins}. Claude only — Kimi has none of these seams, and a
+   * AgentPluginService#launchEnabledPlugins}, then the configuration's {@link
+   * AgentSurfaceConfiguration#disabledPlugins} turned off over it. Claude only — Kimi has none of these seams, and a
    * launch without a checkout renders exactly what it did before there was one.
    */
   private CodingAgent withAgentConfig(
-      CodingAgent agent, AgentType agentType, Path agentConfigDir) {
+      CodingAgent agent, AgentType agentType, Path agentConfigDir, List<String> disabledPlugins) {
     if (agentType == AgentType.CLAUDE && agentConfigDir != null) {
       agent.agentConfig(
           agentConfigDir, AgentPluginService.launchEnabledPlugins(claudeMount, agentConfigDir));
+    }
+    if (agentType == AgentType.CLAUDE && !disabledPlugins.isEmpty()) {
+      // The surface's own exclusions (qits-2967): rendered false over the layer above.
+      agent.disabledPlugins(disabledPlugins);
     }
     return agent;
   }
