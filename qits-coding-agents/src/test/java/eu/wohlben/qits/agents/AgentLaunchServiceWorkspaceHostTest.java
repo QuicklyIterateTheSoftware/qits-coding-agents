@@ -1094,26 +1094,32 @@ class AgentLaunchServiceWorkspaceHostTest {
     }
 
     private String claudeScript(AgentMcpServers servers, AgentMcpScope scope) {
+      return claudeChat(servers, scope).script();
+    }
+
+    private LaunchSpec claudeChat(AgentMcpServers servers, AgentMcpScope scope) {
       AgentLaunchService service = serviceWith(servers);
-      return service
-          .renderChat(
-              scope,
-              AgentSurface.WORKSPACE_CHAT,
-              service.pinSession(null, false, AgentType.CLAUDE),
-              AgentType.CLAUDE)
-          .script();
+      return service.renderChat(
+          scope,
+          AgentSurface.WORKSPACE_CHAT,
+          service.pinSession(null, false, AgentType.CLAUDE),
+          AgentType.CLAUDE);
     }
 
     @Test
     void claudesQitsEntryCarriesTheHostsFixedHeaderAndIsStillPreApproved() {
-      String script = claudeScript(runnerHost(BEARER), AgentMcpScope.REPOSITORY);
+      LaunchSpec spec = claudeChat(runnerHost(BEARER), AgentMcpScope.REPOSITORY);
+      String script = spec.script();
 
+      // By reference: the value travels in the environment, never on the command line (qits-3028).
       assertTrue(
           script.contains(
               "\"qits\":{\"type\":\"http\",\"url\":\""
                   + WorkspaceHostMcpServers.PLATFORM_URL
-                  + "\",\"headers\":{\"Authorization\":\"Bearer t\"}}"),
+                  + "\",\"headers\":{\"Authorization\":\"${QITS_MCP_HEADER_0}\"}}"),
           script);
+      assertFalse(script.contains("Bearer t"), script);
+      assertEquals("Bearer t", spec.environment().get("QITS_MCP_HEADER_0"));
       assertTrue(script.contains("--allowedTools 'mcp__qits__*"), script);
     }
 
@@ -1135,12 +1141,16 @@ class AgentLaunchServiceWorkspaceHostTest {
       reversed.put("X-Qits-Trace", "on");
       reversed.put("Authorization", "Bearer t");
 
-      String script = claudeScript(runnerHost(reversed), AgentMcpScope.REPOSITORY);
+      LaunchSpec spec = claudeChat(runnerHost(reversed), AgentMcpScope.REPOSITORY);
+      String script = spec.script();
 
       assertTrue(
-          script.contains("\"headers\":{\"Authorization\":\"Bearer t\",\"X-Qits-Trace\":\"on\"}"),
+          script.contains(
+              "\"headers\":{\"Authorization\":\"${QITS_MCP_HEADER_0}\","
+                  + "\"X-Qits-Trace\":\"${QITS_MCP_HEADER_1}\"}"),
           script);
-      assertFalse(script.contains("\"X-Qits-Trace\":\"on\",\"Authorization\""), script);
+      assertEquals("Bearer t", spec.environment().get("QITS_MCP_HEADER_0"));
+      assertEquals("on", spec.environment().get("QITS_MCP_HEADER_1"));
     }
 
     @Test
@@ -1150,7 +1160,10 @@ class AgentLaunchServiceWorkspaceHostTest {
 
       assertEquals(List.of("Bearer t"), metadata.redactions());
       assertFalse(metadata.redact(commands.last().script()).contains("Bearer t"));
-      assertTrue(commands.last().script().contains("Bearer t"), "the script that RUNS is intact");
+      // The script that runs is a command line, readable by every process (qits-3028): the bearer
+      // reaches the process through its environment instead.
+      assertFalse(commands.last().script().contains("Bearer t"), commands.last().script());
+      assertEquals("Bearer t", commands.last().environment().get("QITS_MCP_HEADER_0"));
     }
 
     @Test

@@ -36,10 +36,11 @@ public final class McpServers {
    * both harnesses interpolate the serialized form into a shell argument and their tests assert the
    * rendered command line as a literal.
    *
-   * <p><b>A header value must never be logged.</b> It is shell-quoted like everything else in the
-   * rendered command, and the command a launch <em>records</em> is redacted before it is stored —
-   * see {@code AgentLaunchMetadata.redactions}. This method is where the value enters the render, so
-   * it is the place to say so.
+   * <p><b>A header value must never be logged.</b> Claude's render moves it out of the command line
+   * into the launch environment and names it by {@code ${QITS_MCP_HEADER_<n>}} (qits-3028); Kimi's
+   * still writes it into its script. Either way the command a launch <em>records</em> is redacted
+   * before it is stored — see {@code AgentLaunchMetadata.redactions}. This method is where the value
+   * enters the render, so it is the place to say so.
    */
   public static JsonObject httpMcp(String url, java.util.Map<String, String> headers) {
     JsonObject config = httpMcp(url);

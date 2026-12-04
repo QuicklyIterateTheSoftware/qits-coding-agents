@@ -4,14 +4,16 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * The Claude Code harness — a {@link CodingAgent} that renders its accumulated configuration into a
  * {@code claude} command. Interactive launches {@code exec claude}; a one-off run uses {@code claude
- * -p …}. Attached MCP servers are merged into one {@code --strict-mcp-config --mcp-config '{…}'} and
- * the collected allowlist into a single {@code --allowedTools '…'}; an autonomous run adds {@code
+ * -p …}. Attached MCP servers are merged into one {@code --strict-mcp-config --mcp-config '{…}'},
+ * whose header values travel in the launch environment rather than on the command line (see {@link
+ * #headersByReference}), and the collected allowlist into a single {@code --allowedTools '…'}; an autonomous run adds {@code
  * --dangerously-skip-permissions}.
  *
  * <p>An interactive launch with Remote Control on also writes a debug log, {@link
@@ -202,19 +204,60 @@ public class ClaudeCodeAgent extends CodingAgent {
   }
 
   /**
-   * {@link #environment} with {@link #egressProxyEnv} layered on top, or {@link #environment}
+   * {@link #environment} with {@link #egressProxyEnv} and the MCP header values ({@link
+   * #headersByReference}) layered on top, or {@link #environment}
    * itself, unchanged, when there is nothing to add — one call site for every launch shape, and the
    * identity return is what keeps "without the proxy nothing changes" true at the reference level
    * too, not only at the value level.
    */
   private Map<String, String> withEgressProxy() {
     Map<String, String> proxy = egressProxyEnv(environment);
-    if (proxy.isEmpty()) {
+    if (proxy.isEmpty() && mcpHeaderEnv.isEmpty()) {
       return environment;
     }
     Map<String, String> merged = new HashMap<>(environment);
     merged.putAll(proxy);
+    merged.putAll(mcpHeaderEnv);
     return merged;
+  }
+
+  /**
+   * The prefix of the launch environment variables that carry the MCP servers' header values
+   * (qits-3028). The {@code --mcp-config} JSON names each one as {@code ${QITS_MCP_HEADER_<n>}}, and
+   * the harness expands it when it connects (verified against CLI 2.1.283, inline and from a file).
+   */
+  static final String MCP_HEADER_ENV_PREFIX = "QITS_MCP_HEADER_";
+
+  /**
+   * The header values {@link #appendFlags} moved out of the {@code --mcp-config} JSON, by the
+   * variable that now carries each one. Rendered into the launch's environment by {@link
+   * #withEgressProxy}, which every shape calls after {@link #appendFlags}.
+   */
+  private Map<String, String> mcpHeaderEnv = Map.of();
+
+  /**
+   * {@code config} with every header value replaced by a {@code ${QITS_MCP_HEADER_<n>}} reference,
+   * the value itself put into {@code headerEnv} under that name. A header value is a credential —
+   * the {@code qits} server's bearer, a catalog server's key — and the rendered script is a command
+   * line: {@code /proc/<pid>/cmdline} of the {@code claude} process (and of the {@code bash -lc}
+   * that stays its parent for {@code claude -p}) is readable by every process in the container, and
+   * {@code ps} and {@code pgrep -a} print it into transcripts (qits-3028). The process environment
+   * is readable by its owner only. Numbered in render order — servers as attached, headers as
+   * {@link McpServers#httpMcp(String, Map)} sorted them — so a render is deterministic. A config
+   * without headers is returned as it is.
+   */
+  private static JsonObject headersByReference(JsonObject config, Map<String, String> headerEnv) {
+    JsonObject headers = config.getJsonObject("headers");
+    if (headers == null || headers.isEmpty()) {
+      return config;
+    }
+    JsonObject referenced = new JsonObject();
+    for (String name : headers.fieldNames()) {
+      String variable = MCP_HEADER_ENV_PREFIX + headerEnv.size();
+      headerEnv.put(variable, headers.getString(name));
+      referenced.put(name, "${" + variable + "}");
+    }
+    return config.copy().put("headers", referenced);
   }
 
   /**
@@ -289,8 +332,10 @@ public class ClaudeCodeAgent extends CodingAgent {
       command.append(" --append-system-prompt ").append(shellQuote(appendix));
     }
     if (!mcpServers.isEmpty()) {
+      Map<String, String> headerEnv = new LinkedHashMap<>();
       JsonObject servers = new JsonObject();
-      mcpServers.forEach(servers::put);
+      mcpServers.forEach((key, config) -> servers.put(key, headersByReference(config, headerEnv)));
+      mcpHeaderEnv = Map.copyOf(headerEnv);
       String json = new JsonObject().put("mcpServers", servers).encode();
       command.append(" --strict-mcp-config --mcp-config ").append(shellQuote(json));
     }

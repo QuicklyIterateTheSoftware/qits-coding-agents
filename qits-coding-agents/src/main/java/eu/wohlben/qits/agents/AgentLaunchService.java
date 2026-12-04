@@ -1620,9 +1620,10 @@ public final class AgentLaunchService {
     return new Rendered(
         spec,
         launchRecord(configuration, agentType, rendered, resolved, interactive, entityKey),
-        // The header values this render just interpolated into the script — the host's fixed
-        // headers on its own servers and the catalog's credentials. The command is stored with them
-        // replaced; the process is spawned with the script as rendered.
+        // The header values this render carries — the host's fixed headers on its own servers and
+        // the catalog's credentials. Claude's script names them by reference and takes the values
+        // through its environment (qits-3028); Kimi's still interpolates them. Either way the
+        // command is stored with them replaced; the process is spawned with the script as rendered.
         java.util.stream.Stream.concat(
                 attached.stream().flatMap(server -> server.headers().values().stream()),
                 externalServers(configuration, attached).stream()

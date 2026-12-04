@@ -1624,16 +1624,19 @@ class AgentLaunchServiceProjectHostTest {
       AgentLaunchService.PinnedSession pinned = service.pinSession(null, false, AgentType.CLAUDE);
       configurations = withStripe();
 
-      String script =
-          service
-              .renderChat(AgentMcpScope.PROJECT, AgentSurface.PROJECT_WORK, pinned, AgentType.CLAUDE)
-              .script();
+      LaunchSpec spec =
+          service.renderChat(
+              AgentMcpScope.PROJECT, AgentSurface.PROJECT_WORK, pinned, AgentType.CLAUDE);
+      String script = spec.script();
 
+      // The credential by reference, its value in the environment (qits-3028).
       assertTrue(
           script.contains(
               "\"stripe\":{\"type\":\"http\",\"url\":\"https://mcp.stripe.com/v1\","
-                  + "\"headers\":{\"Authorization\":\"" + STRIPE_TOKEN + "\"}}"),
+                  + "\"headers\":{\"Authorization\":\"${QITS_MCP_HEADER_0}\"}}"),
           script);
+      assertFalse(script.contains("sk-live"), script);
+      assertEquals(STRIPE_TOKEN, spec.environment().get("QITS_MCP_HEADER_0"));
       assertTrue(
           script.indexOf("\"repository\":") < script.indexOf("\"stripe\":"),
           "the platform's own first, deliberately");
@@ -1785,10 +1788,13 @@ class AgentLaunchServiceProjectHostTest {
       assertFalse(
           metadata.redact(commands.last().script()).contains("sk-live"),
           "what a command stores carries no credential");
-      assertTrue(
-          metadata.redact(commands.last().script()).contains("<redacted>"),
-          "and a reader can see that something was withheld");
-      assertTrue(commands.last().script().contains(STRIPE_TOKEN), "the script that RUNS is intact");
+      // Since qits-3028 the value never enters the script at all — the command line is readable by
+      // every process in the container — so the redaction is a second fence, not the only one.
+      assertFalse(commands.last().script().contains("sk-live"), "nor does the script that runs");
+      assertEquals(
+          STRIPE_TOKEN,
+          commands.last().environment().get("QITS_MCP_HEADER_0"),
+          "the process gets the value through its environment");
     }
 
     @Test
@@ -1917,8 +1923,9 @@ class AgentLaunchServiceProjectHostTest {
       assertTrue(
           script.contains(
               "\"qits\":{\"type\":\"http\",\"url\":\"http://dev-qits-platform-access-mcp-service:8080/mcp?agentReadOnly=true\","
-                  + "\"headers\":{\"Authorization\":\"Bearer t\"}}"),
+                  + "\"headers\":{\"Authorization\":\"${QITS_MCP_HEADER_0}\"}}"),
           script);
+      assertFalse(script.contains("Bearer t"), script);
       assertTrue(script.contains("--allowedTools 'mcp__qits__*'"), script);
     }
 
@@ -2024,8 +2031,10 @@ class AgentLaunchServiceProjectHostTest {
               .contains(
                   "\"qits\":{\"type\":\"http\",\"url\":\""
                       + QITS_URL
-                      + "\",\"headers\":{\"Authorization\":\"Bearer t2\"}}"),
+                      + "\",\"headers\":{\"Authorization\":\"${QITS_MCP_HEADER_0}\"}}"),
           launch.script());
+      assertFalse(launch.script().contains("Bearer t2"), launch.script());
+      assertEquals("Bearer t2", launch.environment().get("QITS_MCP_HEADER_0"));
       assertEquals(
           List.of("Bearer t2"),
           launch.agent().redactions(),
@@ -2037,14 +2046,14 @@ class AgentLaunchServiceProjectHostTest {
       AgentLaunchService service = serviceWith(hostWithABearer());
 
       service.launch(delivery(Map.of("QITS_TOKEN", "t2")));
-      String overlaid = commands.last().script();
+      Map<String, String> overlaid = commands.last().environment();
       service.launch(delivery(null));
-      String plain = commands.last().script();
+      Map<String, String> plain = commands.last().environment();
 
-      assertTrue(overlaid.contains("\"Authorization\":\"Bearer t2\""), overlaid);
-      assertFalse(overlaid.contains("Bearer host"), overlaid);
-      assertTrue(plain.contains("\"Authorization\":\"Bearer host\""), plain);
-      assertFalse(plain.contains("Bearer t2"), plain);
+      assertEquals("Bearer t2", overlaid.get("QITS_MCP_HEADER_0"));
+      assertFalse(overlaid.containsValue("Bearer host"), overlaid.toString());
+      assertEquals("Bearer host", plain.get("QITS_MCP_HEADER_0"));
+      assertFalse(plain.containsValue("Bearer t2"), plain.toString());
     }
 
     @Test
@@ -2074,7 +2083,9 @@ class AgentLaunchServiceProjectHostTest {
       assertEquals(
           none.script().replaceAll("[0-9a-f-]{36}", "<id>"),
           empty.script().replaceAll("[0-9a-f-]{36}", "<id>"));
-      assertTrue(none.script().contains("\"Authorization\":\"Bearer host\""), none.script());
+      assertTrue(
+          none.script().contains("\"Authorization\":\"${QITS_MCP_HEADER_0}\""), none.script());
+      assertEquals("Bearer host", none.environment().get("QITS_MCP_HEADER_0"));
     }
 
     @Test
@@ -2115,7 +2126,8 @@ class AgentLaunchServiceProjectHostTest {
                   null,
                   Map.of("QITS_TOKEN", "t2")));
       assertEquals("t2", commands.last().environment().get("QITS_TOKEN"));
-      assertTrue(commands.last().script().contains("Bearer t2"), commands.last().script());
+      assertFalse(commands.last().script().contains("Bearer t2"), commands.last().script());
+      assertEquals("Bearer t2", commands.last().environment().get("QITS_MCP_HEADER_0"));
 
       AgentLaunchService service = serviceWith(hostWithoutHeaders());
       AcpSessionConfig config =
@@ -2149,7 +2161,13 @@ class AgentLaunchServiceProjectHostTest {
 
       String script = commands.last().script();
       assertTrue(script.contains("\"qits\":{\"type\":\"http\",\"url\":\"" + QITS_URL
-          + "\",\"headers\":{\"Authorization\":\"Bearer t2\"}}"), script);
+          + "\",\"headers\":{\"Authorization\":\"${QITS_MCP_HEADER_0}\"}}"), script);
+      assertEquals(
+          List.of("QITS_MCP_HEADER_0"),
+          commands.last().environment().keySet().stream()
+              .filter(k -> k.startsWith("QITS_MCP_HEADER_"))
+              .toList(),
+          "one header value moved, the qits server's: the docs server has none");
       assertTrue(
           script.contains("\"docs\":{\"type\":\"http\",\"url\":\"https://docs.example/mcp\"}"),
           script);
