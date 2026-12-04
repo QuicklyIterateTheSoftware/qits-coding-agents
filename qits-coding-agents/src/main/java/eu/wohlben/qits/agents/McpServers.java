@@ -38,7 +38,8 @@ public final class McpServers {
    *
    * <p><b>A header value must never be logged.</b> Claude's render moves it out of the command line
    * into the launch environment and names it by {@code ${QITS_MCP_HEADER_<n>}} (qits-3028); Kimi's
-   * still writes it into its script. Either way the command a launch <em>records</em> is redacted
+   * script writes {@code mcp.json} from the same variables at run time (qits-3097). Either way the
+   * command a launch <em>records</em> is redacted
    * before it is stored — see {@code AgentLaunchMetadata.redactions}. This method is where the value
    * enters the render, so it is the place to say so.
    */

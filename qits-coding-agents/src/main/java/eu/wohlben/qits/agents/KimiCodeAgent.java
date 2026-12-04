@@ -7,6 +7,8 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -132,7 +134,7 @@ public class KimiCodeAgent extends CodingAgent {
       command.append(' ').append(shellQuote(initialContext));
     }
     script.append('\n').append(command);
-    return new LaunchSpec(script.toString(), true, environment);
+    return new LaunchSpec(script.toString(), true, withMcpHeaderEnv());
   }
 
   @Override
@@ -150,7 +152,7 @@ public class KimiCodeAgent extends CodingAgent {
       command.append(" -m ").append(shellQuote(model));
     }
     script.append('\n').append(command);
-    return new LaunchSpec(script.toString(), false, environment);
+    return new LaunchSpec(script.toString(), false, withMcpHeaderEnv());
   }
 
   /**
@@ -203,23 +205,128 @@ public class KimiCodeAgent extends CodingAgent {
             + "ln -s \"$QITS_KIMI_HOME/session_index.jsonl\" \"$KIMI_CODE_HOME/session_index.jsonl\"\n");
   }
 
-  /** Appends the scoped {@code mcp.json} heredoc if any MCP servers are attached. */
+  /**
+   * The prefix of the launch environment variables that carry the MCP servers' header values — the
+   * same name {@link ClaudeCodeAgent} uses (qits-3028).
+   */
+  static final String MCP_HEADER_ENV_PREFIX = ClaudeCodeAgent.MCP_HEADER_ENV_PREFIX;
+
+  /**
+   * The header values {@link #appendMcpConfig} kept out of the script, by the variable that carries
+   * each one. Rendered into the launch's environment by {@link #withMcpHeaderEnv}.
+   */
+  private Map<String, String> mcpHeaderEnv = Map.of();
+
+  /**
+   * A bash function that prints its argument as a JSON string literal: backslash and double quote
+   * escaped, and CR, LF and TAB as their JSON escapes (a header value carries no other control
+   * character). The replacements are quoted, so bash 5.2's {@code patsub_replacement} does not
+   * read a {@code &} in them.
+   */
+  private static final String JSON_STRING_FUNCTION =
+      "qits_mcp_json() { local s=\"$1\" b='\\' q='\"'; s=\"${s//\"$b\"/\"$b$b\"}\";"
+          + " s=\"${s//\"$q\"/\"$b$q\"}\"; s=\"${s//$'\\n'/\"${b}n\"}\";"
+          + " s=\"${s//$'\\r'/\"${b}r\"}\"; s=\"${s//$'\\t'/\"${b}t\"}\"; printf '\"%s\"' \"$s\"; }";
+
+  /**
+   * Appends the script lines that write the scoped {@code mcp.json}, if any MCP servers are attached.
+   *
+   * <p><b>No header value is ever in the script</b> (qits-3097). The script is a command line: the
+   * {@code bash -lc} that runs it stays the parent of {@code kimi} for the whole session, and its
+   * {@code /proc/<pid>/cmdline} is readable by every process in the container. Kimi does not expand
+   * {@code ${VAR}} in {@code mcp.json} (verified against 0.28.1: {@code headers} are sent verbatim,
+   * and {@code bearerTokenEnvVar} only ever makes an {@code Authorization: Bearer}), so the script
+   * writes the file itself: each value travels in the launch environment as {@code
+   * QITS_MCP_HEADER_<n>}, owner-readable only, and the script prints the JSON as literal fragments
+   * with {@link #JSON_STRING_FUNCTION} filling each value in from its variable at run time. The
+   * variables are unset afterwards, so {@code kimi}'s tool shells do not inherit them.
+   *
+   * <p>The file is written under {@code umask 077} (0600) into the launch's own {@code mktemp -d}
+   * home, which the EXIT trap removes.
+   */
   private void appendMcpConfig(StringBuilder script) {
     if (mcpServers.isEmpty()) {
       return;
     }
+    Map<String, String> headerEnv = new LinkedHashMap<>();
     JsonObject kimiServers = new JsonObject();
     for (Map.Entry<String, JsonObject> entry : mcpServers.entrySet()) {
       String key = entry.getKey();
-      JsonObject kimiConfig = entry.getValue().copy();
+      JsonObject kimiConfig = headersByMarker(entry.getValue(), headerEnv);
       List<String> enabled = enabledToolsFor(key);
       if (!enabled.isEmpty()) {
         kimiConfig.put("enabledTools", new JsonArray(enabled));
       }
       kimiServers.put(key, kimiConfig);
     }
+    mcpHeaderEnv = Map.copyOf(headerEnv);
     String json = new JsonObject().put("mcpServers", kimiServers).encode();
-    script.append("\ncat > \"$KIMI_CODE_HOME/mcp.json\" <<'EOF'\n").append(json).append("\nEOF");
+
+    script.append('\n');
+    if (!headerEnv.isEmpty()) {
+      script.append(JSON_STRING_FUNCTION).append('\n');
+    }
+    script.append("( umask 077; {\n");
+    int from = 0;
+    for (String variable : headerEnv.keySet()) {
+      String marker = "\"" + marker(variable) + "\"";
+      int at = json.indexOf(marker, from);
+      if (at < 0) {
+        throw new IllegalStateException("MCP header marker vanished from the rendered config");
+      }
+      script.append("printf '%s' ").append(shellQuote(json.substring(from, at))).append('\n');
+      script.append("qits_mcp_json \"$").append(variable).append("\"\n");
+      from = at + marker.length();
+    }
+    script
+        .append("printf '%s\\n' ")
+        .append(shellQuote(json.substring(from)))
+        .append("\n} > \"$KIMI_CODE_HOME/mcp.json\" )");
+    if (!headerEnv.isEmpty()) {
+      script.append("\nunset -f qits_mcp_json\nunset");
+      for (String variable : headerEnv.keySet()) {
+        script.append(' ').append(variable);
+      }
+    }
+  }
+
+  /**
+   * {@code config} with every header value replaced by a marker naming the variable that now
+   * carries it, the value put into {@code headerEnv} under that name. Numbered in render order, so a
+   * render is deterministic. The marker carries a character Vert.x escapes in JSON (U+0001),
+   * so no URL, name or tool in the config can render the same text.
+   */
+  private static JsonObject headersByMarker(JsonObject config, Map<String, String> headerEnv) {
+    JsonObject copy = config.copy();
+    JsonObject headers = copy.getJsonObject("headers");
+    if (headers == null || headers.isEmpty()) {
+      return copy;
+    }
+    JsonObject marked = new JsonObject();
+    for (String name : headers.fieldNames()) {
+      String variable = MCP_HEADER_ENV_PREFIX + headerEnv.size();
+      headerEnv.put(variable, headers.getString(name));
+      marked.put(name, "\u0001" + variable + "\u0001");
+    }
+    return copy.put("headers", marked);
+  }
+
+  /** The encoded form of a {@link #headersByMarker} marker, without its quotes. */
+  private static String marker(String variable) {
+    return "\\u0001" + variable + "\\u0001";
+  }
+
+  /**
+   * {@link #environment} with the MCP header values ({@link #appendMcpConfig}) layered on top, or
+   * {@link #environment} itself when there are none. Called after {@link #appendMcpConfig}.
+   */
+  private Map<String, String> withMcpHeaderEnv() {
+    if (mcpHeaderEnv.isEmpty()) {
+      return environment;
+    }
+    Map<String, String> merged = new HashMap<>(environment);
+    merged.putAll(mcpHeaderEnv);
+    return merged;
   }
 
   /**

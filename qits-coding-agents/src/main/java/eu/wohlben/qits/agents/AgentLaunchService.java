@@ -1621,9 +1621,9 @@ public final class AgentLaunchService {
         spec,
         launchRecord(configuration, agentType, rendered, resolved, interactive, entityKey),
         // The header values this render carries — the host's fixed headers on its own servers and
-        // the catalog's credentials. Claude's script names them by reference and takes the values
-        // through its environment (qits-3028); Kimi's still interpolates them. Either way the
-        // command is stored with them replaced; the process is spawned with the script as rendered.
+        // the catalog's credentials. Neither harness's script carries them any more: both take the
+        // values through the launch environment (Claude since qits-3028, Kimi since qits-3097). The
+        // command is still stored with them replaced, as a guard should one ever reach a script.
         java.util.stream.Stream.concat(
                 attached.stream().flatMap(server -> server.headers().values().stream()),
                 externalServers(configuration, attached).stream()

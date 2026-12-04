@@ -118,7 +118,7 @@ public class KimiCodeAgentTest {
             .start();
 
     String script = spec.script();
-    assertTrue(script.contains("cat > \"$KIMI_CODE_HOME/mcp.json\" <<'EOF'"), script);
+    assertTrue(script.contains("} > \"$KIMI_CODE_HOME/mcp.json\" )"), script);
     assertTrue(script.contains("\"mcpServers\""), script);
     assertTrue(script.contains("\"actions\""), script);
     assertTrue(
