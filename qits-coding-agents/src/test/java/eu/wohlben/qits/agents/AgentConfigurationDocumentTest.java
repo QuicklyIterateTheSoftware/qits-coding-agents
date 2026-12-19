@@ -561,5 +561,54 @@ class AgentConfigurationDocumentTest {
       assertTrue(
           configurations.resolve(AgentSurface.EPIC_CHAT, AgentType.CLAUDE, true).remoteControl());
     }
+
+    @Test
+    void disabledPluginsAreParsedWhenPresentAndDefaultEmptyWhenAbsent() {
+      AgentConfigurationDocument absent =
+          AgentConfigurationDocument.parse(document(SEEDED_EPIC_CHAT), "test");
+      assertEquals(List.of(), absent.surfaces().get("epic.chat").disabledPlugins());
+
+      String withPlugins =
+          SEEDED_EPIC_CHAT.replace(
+              "\"shipped\": true",
+              "\"disabledPlugins\": [\"jdtls-lsp@claude-plugins-official\", \" gopls-lsp@claude-plugins-official \"], \"shipped\": true");
+      AgentConfigurationDocument parsed =
+          AgentConfigurationDocument.parse(documentV2(entry(withPlugins, "")), "test");
+      assertEquals(
+          List.of("jdtls-lsp@claude-plugins-official", "gopls-lsp@claude-plugins-official"),
+          parsed.surfaces().get("epic.chat").disabledPlugins());
+    }
+
+    @Test
+    void invalidDisabledPluginsAreRefused() {
+      String notArray =
+          SEEDED_EPIC_CHAT.replace(
+              "\"shipped\": true", "\"disabledPlugins\": \"jdtls-lsp\", \"shipped\": true");
+      InvalidAgentConfigurationException err1 =
+          assertThrows(
+              InvalidAgentConfigurationException.class,
+              () -> AgentConfigurationDocument.parse(document(notArray), "test"));
+      assertTrue(err1.getMessage().contains("disabledPlugins"), err1.getMessage());
+      assertTrue(err1.getMessage().contains("must be an array"), err1.getMessage());
+
+      String blankEntry =
+          SEEDED_EPIC_CHAT.replace(
+              "\"shipped\": true", "\"disabledPlugins\": [\"  \"], \"shipped\": true");
+      InvalidAgentConfigurationException err2 =
+          assertThrows(
+              InvalidAgentConfigurationException.class,
+              () -> AgentConfigurationDocument.parse(document(blankEntry), "test"));
+      assertTrue(err2.getMessage().contains("disabledPlugins"), err2.getMessage());
+      assertTrue(err2.getMessage().contains("non-blank plugin ids"), err2.getMessage());
+
+      String nonStringEntry =
+          SEEDED_EPIC_CHAT.replace(
+              "\"shipped\": true", "\"disabledPlugins\": [42], \"shipped\": true");
+      InvalidAgentConfigurationException err3 =
+          assertThrows(
+              InvalidAgentConfigurationException.class,
+              () -> AgentConfigurationDocument.parse(document(nonStringEntry), "test"));
+      assertTrue(err3.getMessage().contains("disabledPlugins"), err3.getMessage());
+    }
   }
 }

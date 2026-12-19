@@ -214,7 +214,8 @@ public record AgentConfigurationDocument(
         entry.path("initialPrompt").asText(""),
         parseAttachments(entry, origin, at),
         externalServers,
-        false);
+        false,
+        disabledPlugins(entry, origin, at));
   }
 
   /**
@@ -342,6 +343,24 @@ public record AgentConfigurationDocument(
         throw invalid(origin, where + ".allowedTools", "must hold tool ids");
       }
       ids.add(tool.asText(""));
+    }
+    return List.copyOf(ids);
+  }
+
+  private static List<String> disabledPlugins(Json entry, String origin, String at) {
+    Json plugins = entry.path("disabledPlugins");
+    if (plugins.isMissing() || plugins.isNull()) {
+      return List.of();
+    }
+    if (!plugins.isArray()) {
+      throw invalid(origin, at + ".disabledPlugins", "must be an array");
+    }
+    List<String> ids = new ArrayList<>();
+    for (Json plugin : plugins) {
+      if (!plugin.isTextual() || plugin.asText("").isBlank()) {
+        throw invalid(origin, at + ".disabledPlugins", "must hold non-blank plugin ids");
+      }
+      ids.add(plugin.asText("").trim());
     }
     return List.copyOf(ids);
   }
