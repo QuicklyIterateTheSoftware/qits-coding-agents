@@ -879,9 +879,9 @@ class AgentLaunchServiceProjectHostTest {
 
     @Test
     void theProjectAgentSurfaceIsKnownAndResolves() {
-      // qits-2519: the main session of a project's long-running agent, launched by
-      // qits-agents-daemon as an interactive, REPOSITORY-scoped session in the agent's own wrapper
-      // checkout.
+      // qits-2519 / qits-4213: the main session of a project's long-running agent, launched by
+      // qits-workspace-daemon as an interactive, REPOSITORY-scoped session in the agent's own
+      // wrapper checkout.
       assertEquals(AgentSurface.PROJECT_AGENT, AgentSurface.of("project.agent"));
       assertTrue(AgentSurface.KNOWN.contains(AgentSurface.PROJECT_AGENT));
     }

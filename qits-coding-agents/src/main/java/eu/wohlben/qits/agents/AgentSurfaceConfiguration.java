@@ -54,10 +54,8 @@ import java.util.List;
  *     of a document
  * @param disabledPlugins the Claude Code plugins this surface runs without, as {@code
  *     <plugin>@<marketplace>} ids; each is rendered {@code false} in the launch's {@code
- *     enabledPlugins}, over whatever the shared volume and an agent config checkout enable. Set by a
- *     host that knows its agent (qits-agents-daemon, from its roster declaration, qits-2967); a
- *     configuration document does not carry it, so every shipped and read configuration has none.
- *     Kimi has no plugins and ignores it
+ *     enabledPlugins}, over whatever the shared volume and an agent config checkout enable. Set via
+ *     {@code AgentConfigurationDocument} (qits-4213); Kimi has no plugins and ignores it
  */
 public record AgentSurfaceConfiguration(
     String surface,

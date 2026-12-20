@@ -29,8 +29,8 @@ import java.util.Optional;
  *   <li>{@link #PROJECT_UI_BUILDER} — the named agent {@code ui-builder}, a second kept session in
  *       the desk's container, beside the front desk rather than on its surface.
  *   <li>{@link #PROJECT_AGENT} — the main session of a project's long-running agent, launched by
- *       qits-agents-daemon as an interactive, {@code REPOSITORY}-scoped session in the agent's own
- *       wrapper checkout.
+ *       qits-workspace-daemon as an interactive, {@code REPOSITORY}-scoped session in the agent's
+ *       own wrapper checkout (qits-4213).
  * </ul>
  *
  * <p><b>The four workspace-daemon surfaces send byte-identical launch requests today.</b> {@link
@@ -93,8 +93,9 @@ public record AgentSurface(String key) {
   public static final AgentSurface PROJECT_UI_BUILDER = new AgentSurface("project.ui-builder");
 
   /**
-   * The main session of a project's long-running agent (qits-2519): launched by qits-agents-daemon
-   * as an interactive, {@code REPOSITORY}-scoped session in the agent's own wrapper checkout.
+   * The main session of a project's long-running agent (qits-2519): launched by
+   * qits-workspace-daemon as an interactive, {@code REPOSITORY}-scoped session in the agent's own
+   * wrapper checkout (qits-4213).
    */
   public static final AgentSurface PROJECT_AGENT = new AgentSurface("project.agent");
 
